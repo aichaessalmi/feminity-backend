@@ -1,0 +1,10 @@
+feminity/
+google_keys.json
+.env
+db.sqlite3
+__pycache__/
+*.pyc
+media/
+staticfiles/
+node_modules/
+.next/

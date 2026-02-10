@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:15
+    container_name: postgres_db
+    restart: always
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  backend:
+    build: .  # 👈 CHANGÉ : Le Dockerfile est à la racine, donc on utilise le point "."
+    container_name: django_backend
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - .:/app  # 👈 CHANGÉ : On monte tout le dossier racine dans /app
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+    env_file:
+      - .env  # 👈 AJOUTÉ : Pour que Django lise tes variables automatiquement
+    environment:
+      POSTGRES_HOST: db
+
+  frontend:
+    build: ./feminity_frontendfinal # 👈 CORRECT (si le Dockerfile est bien là-bas)
+    container_name: next_frontend
+    ports:
+      - "4028:3000" # 👈 CONSEIL : Next tourne sur 3000 en interne, mais tu y accèdes par 4028
+    volumes:
+      - ./feminity_frontendfinal:/app
+      - /app/node_modules
+    env_file:
+      - .env
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
