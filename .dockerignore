@@ -1,9 +1,0 @@
-# Ne pas envoyer ces dossiers à Docker
-**/node_modules
-**/env
-**/venv
-**/.next
-**/.git
-**/media
-**/db.sqlite3
-**/*.pyc
