@@ -4,6 +4,7 @@ from django.utils import timezone
 from django.core.exceptions import ValidationError
 from django.db.models.signals import post_save
 from django.dispatch import receiver
+from django.conf import settings  # Import pour gérer le domaine local/prod
 
 def gen_uuid():
     return uuid.uuid4()
@@ -116,7 +117,7 @@ class CustomerOrder(models.Model):
         return f"Commande {self.id} - {self.full_name}"
 
 
-# --- SIGNAL UNIQUE (CORRIGÉ : UN SEUL ENVOI + IMAGE) ---
+# --- SIGNAL DE SYNCHRONISATION GOOGLE SHEETS ---
 
 @receiver(post_save, sender=CustomerOrder)
 def sync_order_to_google_sheet(sender, instance, created, **kwargs):
@@ -125,25 +126,30 @@ def sync_order_to_google_sheet(sender, instance, created, **kwargs):
         
         from .services.google_sheets import append_order_to_sheet
 
-        # 1. RÉCUPÉRATION DE L'IMAGE
+        # 1. RÉCUPÉRATION DE L'IMAGE PROPREMENT
         product_image_url = ""
-        # On cherche l'image qui correspond à la couleur choisie par le client
+        # On cherche l'image correspondant à la couleur sélectionnée
         color_img = ProductColorImage.objects.filter(
             product=instance.product, 
             color=instance.selected_color
         ).first()
         
-        # Si pas d'image pour cette couleur, on prend la première image du produit
+        # Fallback : si pas d'image couleur, on prend la première disponible
         if not color_img:
             color_img = ProductColorImage.objects.filter(product=instance.product).first()
             
         if color_img:
-            # Remplacez par votre domaine réel une fois en ligne (ex: https://feminitystore.com)
-            domain = "https://feminity.ma" 
-            product_image_url = domain + color_img.image.url
-            
+            image_url = color_img.image.url
+            # Si l'image est hébergée sur Cloudinary, l'URL commence déjà par http
+            if image_url.startswith('http'):
+                product_image_url = image_url
+            else:
+                # Si on est en local (localhost), on ajoute le domaine manuellement
+                # SITE_URL doit être défini dans settings.py (ex: http://127.0.0.1:8000)
+                domain = getattr(settings, 'SITE_URL', 'http://127.0.0.1:8000')
+                product_image_url = domain + image_url
 
-        # 2. PRÉPARATION DES DONNÉES
+        # 2. PRÉPARATION DES DONNÉES POUR LE SHEET
         order_data = {
             "id": str(instance.id),
             "full_name": instance.full_name,
@@ -151,7 +157,7 @@ def sync_order_to_google_sheet(sender, instance, created, **kwargs):
             "city": instance.city,
             "phone": instance.phone,
             "product_name": instance.product.name,
-            "category_name": instance.product.category.name if instance.product.category else "",
+            "category_name": instance.product.category.name if instance.product.category else "Vêtement",
             "product_image": product_image_url,
             "selected_size": instance.selected_size,
             "selected_colors": instance.selected_colors,
@@ -160,10 +166,15 @@ def sync_order_to_google_sheet(sender, instance, created, **kwargs):
             "created_at": instance.created_at.isoformat(),
         }
 
-        # 3. ENVOI UNIQUE
+        # 3. ENVOI AU SERVICE GOOGLE SHEETS
         try:
-            print("[SIGNAL] Envoi vers Google Sheets...")
+            print(f"[SIGNAL] Envoi de la commande de {instance.full_name} vers Google Sheets...")
             result = append_order_to_sheet(order_data)
-            print(f"[SIGNAL] Résultat : {result.get('message', result.get('error'))}")
+            
+            if result.get('success'):
+                print(f"[SIGNAL] SUCCÈS : {result.get('message')}")
+            else:
+                print(f"[SIGNAL] ÉCHEC : {result.get('error')}")
+                
         except Exception as e:
-            print(f"[SIGNAL] Erreur critique : {e}")
+            print(f"[SIGNAL] ERREUR CRITIQUE lors de l'appel : {str(e)}")
